@@ -79,6 +79,7 @@ button, input { font: inherit; color: inherit; }
   border: 1px solid var(--line); background: var(--panel); color: var(--muted);
 }
 .badge.live { color: var(--good); border-color: rgba(61, 220, 151, .4); }
+.badge.offline { color: var(--warn); border-color: rgba(255, 200, 87, .4); }
 .switch {
   display: inline-flex; padding: 4px; border-radius: 999px;
   background: var(--panel); border: 1px solid var(--line);
@@ -178,6 +179,7 @@ pre.json {
 }
 .card.wide { grid-column: 1 / -1; }
 .card h3 { margin: 0 0 4px; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.card h3 .tool-tag.offline-tag { color: var(--warn); }
 .card h3 .tool-tag { font-family: var(--mono); text-transform: none; letter-spacing: 0; color: var(--accent-2); }
 .card .lede { margin: 0 0 12px; font-weight: 650; font-size: 17px; }
 .note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }

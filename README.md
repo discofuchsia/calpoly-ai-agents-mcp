@@ -6,7 +6,9 @@ The repo contains:
 
 - **The deck** (`web/index.html`, `web/deck.css`, `web/deck.js`): 19 hand-rolled HTML slides with step builds, a presenter view with notes and a timer, and a reading mode for phones.
 - **The demo**: the "Startup Co-founder Agent". An agent loop (`agent/`) talks to a local MCP server (`server/`, 4 tools and 1 resource, stdio transport) and streams its work to a web UI (`web/demo/`) through a small backend (`backend/`) that listens only on 127.0.0.1.
-- **A recorded replay** (`web/demo/replays/sample.js`) so the demo also runs with no network and no API key.
+- **Offline mode**: when no local backend is reachable (public site, `file://`, no Wi-Fi), the demo runs the same agent loop in the browser against the same tool logic as the MCP server, planned by a deterministic script instead of a model. Any typed idea works and results depend on the idea. The UI labels it "offline · illustrative numbers": the numbers are illustrative assumptions, not market data.
+- **A recorded replay** (`web/demo/replays/sample.js`), kept as an explicit fallback.
+- **`shared/`**: browser-safe code used by both sides (tool logic, agent loop, scripted planner, an in-page client). `server/tools.mjs` adds the zod schemas on top; the build copies these files to `dist/demo/lib/`.
 - **`dist/`**: the built static site (deck, demo UI, replay, fonts, QR code). It contains no server code and no keys. See [DEPLOY.md](DEPLOY.md).
 
 The day-in-the-life case study ("Project Sentinel") is a codename. It describes an architecture pattern only and is anonymized.
@@ -86,15 +88,13 @@ cp .env.example .env
 
 Then `npm start` and open `http://127.0.0.1:8787/`. Check `http://127.0.0.1:8787/api/health`: it should report `"ready": true` and the provider and model (never the key). The demo header shows a badge such as `live · anthropic · <model>`.
 
-### Switching to replay
+### Modes: Live, Offline, Replay
 
-The demo runs live only when the page is served from `127.0.0.1` or `localhost` and the backend is healthy. Otherwise, including on the public site, it runs the recorded replay. To switch by hand:
+- **Live** runs only when the page is served from `127.0.0.1` or `localhost` and the backend is healthy: real model (or the mock provider), real MCP server over stdio.
+- **Offline** is the default everywhere else, including the public site and `file://`. The agent loop (`shared/agent-loop.cjs`) runs in the page with an in-page client (`shared/local-client.cjs`) over the MCP server's tool logic (`shared/tools-core.cjs`), driven by the scripted planner (`shared/mock-planner.cjs`, the same one behind `LLM_PROVIDER=mock`). No model, no key, no network. Type any idea: the planner picks a profile from keywords in the idea and varies the assumptions deterministically, so different ideas give different results and the same idea gives the same run. Numbers are illustrative, and the badge and verdict say so.
+- **Replay** plays the recorded run.
 
-- click **Replay** in the Live/Replay switch, or
-- press **M** (focus outside the idea field), or
-- open `demo/index.html?mode=replay` (add `&speed=2` to play faster).
-
-If a live run fails, the status line offers **Switch to replay**, which switches and starts the replay in one click.
+To switch by hand: click the mode in the switch, press **M** to cycle (focus outside the idea field), or open `demo/index.html?mode=offline` or `?mode=replay` (add `&speed=2` to run faster). If a live run fails, the status line offers **Run offline** and **Switch to replay**.
 
 ### Re-recording the replay
 
@@ -123,7 +123,8 @@ Server `startup-cofounder`: tools `size_market`, `scan_competitors`, `draft_land
 npm test         # unit and integration tests (node:test)
 npm run build    # writes dist/
 npm run audit    # scans repo and dist/ for internal names, secrets, wildcard binds, external URLs, leading-slash paths
-npm run e2e      # Chrome e2e: deck offline from file://, presenter sync, replay, phone mode, live mode on 127.0.0.1
+npm run e2e      # Chrome e2e: deck offline from file://, presenter sync, replay, phone mode, live mode on 127.0.0.1,
+                 # offline mode with typed ideas from file:// and from a sub-path static server on 127.0.0.1
 npm run verify   # all of the above
 ```
 
@@ -142,7 +143,7 @@ npm run verify   # all of the above
 - [ ] `.env` set for the chosen provider; `/api/health` shows `"ready": true`
 - [ ] One full live dry run on the venue network
 - [ ] Re-record the replay with the real model (`npm run record`, then `npm run build`)
-- [ ] Wi-Fi off: the replay still plays from `dist/index.html`
+- [ ] Wi-Fi off: offline mode runs a typed idea from `dist/index.html`, and the replay still plays
 - [ ] Display set to extended (not mirrored); presenter view on the laptop screen
 - [ ] Check font size from the back of the room
 - [ ] Clicker tested, including on the demo slide

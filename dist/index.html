@@ -205,7 +205,7 @@
     "som_usd": 600 } }</code></pre>
           </div>
         </div>
-        <aside class="notes">No magic. These are real messages from the server in today's demo, trimmed. tools/list returns each tool's name, description and a JSON Schema for its input. tools/call sends arguments and gets a structured result back. The numbers here are toy inputs to show the format, not real market data.</aside>
+        <aside class="notes">No magic. These are real messages from the server in today's demo, trimmed. tools/list returns each tool's name, description and a JSON Schema for its input: think of it as a form the model has to fill in. tools/call sends arguments and gets a structured result back. The numbers here are toy inputs to show the format, not real market data.</aside>
       </section>
 
       <section class="slide" data-title="Transports and trust" data-minutes="1.5">
@@ -214,7 +214,7 @@
         <div class="versus tight">
           <div class="vs-col">
             <h3>stdio</h3>
-            <p class="small">Server runs as a local child process. No network port at all.</p>
+            <p class="small">Server runs as a local program on your laptop. No network port at all.</p>
           </div>
           <div class="vs-col">
             <h3>Streamable HTTP</h3>
@@ -241,7 +241,7 @@
           <div class="tool" data-step="2"><code>draft_landing_page</code><span>a real page, sandboxed</span></div>
           <div class="tool" data-step="2"><code>score_pitch</code><span>weighted score, top risk, next step</span></div>
         </div>
-        <aside class="notes">Here's the demo. The agent reads the pitch rubric resource first, then calls four tools in order: size the market, scan competitors, draft a landing page, score the pitch. The tools only compute from the assumptions the model gives them, so every number is labeled as an assumption, not research. Ask the room for an idea now, or use the sample.</aside>
+        <aside class="notes">Here's the demo. The agent reads the pitch rubric resource first, then calls four tools in order: size the market (TAM, SAM, SOM: the total market, the part you can serve, the part you can realistically win), scan competitors, draft a landing page, score the pitch. The tools only compute from the assumptions the model gives them, so every number is labeled as an assumption, not research. Ask the room for an idea now, or use the sample.</aside>
       </section>
 
       <section class="slide slide-demo" data-title="Live demo" data-minutes="5">
@@ -250,7 +250,7 @@
           <p class="demo-chips"><span>LLM</span><span>MCP client</span><span>MCP server · stdio</span><span>4 tools · 1 resource</span></p>
         </div>
         <iframe class="demo-frame" src="demo/index.html" title="Live demo"></iframe>
-        <aside class="notes">Click into the input, type the audience's idea, press Run agent. Narrate the timeline on the left: rubric read, then each tool call with its JSON input, then the result card on the right. If Wi-Fi or the API fails, click "Switch to replay" or press M, then Run. The arrow keys and the clicker still move the deck while the demo has focus, except while typing in the input.</aside>
+        <aside class="notes">Click into the input, type the audience's idea, press Run agent. Narrate the timeline on the left: rubric read, then each tool call with its JSON input, then the result card on the right. Without the laptop backend (for example on the public site) it runs in Offline mode: the same agent loop and tools run in the browser with a scripted planner instead of a model, so any typed idea works; say that its numbers are illustrative. If a live run fails, click "Run offline" or "Switch to replay", or press M to change mode, then Run. The arrow keys and the clicker still move the deck while the demo has focus, except while typing in the input.</aside>
       </section>
 
       <section class="slide" data-title="What just happened" data-minutes="1">

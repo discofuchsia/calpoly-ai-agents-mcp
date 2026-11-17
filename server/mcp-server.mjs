@@ -3,11 +3,10 @@
 import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { RUBRIC_MARKDOWN, toolDefs } from "./tools.mjs";
+import { RUBRIC_DESCRIPTION, RUBRIC_MARKDOWN, RUBRIC_NAME, RUBRIC_TITLE, RUBRIC_URI, toolDefs } from "./tools.mjs";
 
 export const SERVER_INFO = { name: "startup-cofounder", version: "1.0.0" };
-export const RUBRIC_URI = "playbook://pitch-rubric";
-export const RUBRIC_TITLE = "Pitch rubric";
+export { RUBRIC_URI, RUBRIC_TITLE };
 
 export function createServer() {
   const server = new McpServer(SERVER_INFO);
@@ -29,11 +28,11 @@ export function createServer() {
   }
 
   server.registerResource(
-    "pitch-rubric",
+    RUBRIC_NAME,
     RUBRIC_URI,
     {
       title: RUBRIC_TITLE,
-      description: "How the co-founder agent scores a pitch: criteria, weights and grade bands.",
+      description: RUBRIC_DESCRIPTION,
       mimeType: "text/markdown",
     },
     async (uri) => ({

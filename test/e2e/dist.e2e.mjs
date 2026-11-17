@@ -1,8 +1,12 @@
 // Browser e2e against the built dist/ with puppeteer-core and the local Chrome.
-// Cases a-d run from file:// with every non-local request aborted (proves offline).
+// Cases a-d and f run from file:// with every non-local request aborted (proves offline).
 // Case e runs the demo live against the mock backend on 127.0.0.1.
+// Case g serves dist/ from a sub-path on a plain static server on 127.0.0.1
+// (like GitHub Pages: no backend) and runs offline mode with a typed idea.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import puppeteer from "puppeteer-core";
@@ -37,6 +41,58 @@ async function guard(page, allow = OFFLINE_OK) {
   });
 }
 
+// Types an idea into the demo, runs offline mode and returns what rendered.
+async function runTypedIdea(demo, idea) {
+  await demo.$eval("#idea", (input) => { input.value = ""; });
+  await demo.type("#idea", idea);
+  await demo.click("#run-btn");
+  await demo.waitForSelector(".card.verdict", { timeout: 30000 });
+  await demo.waitForFunction(() => !document.getElementById("run-btn").disabled, { timeout: 10000 });
+  return demo.evaluate(() => ({
+    cards: [...document.querySelectorAll(".card:not(.verdict) .tool-tag")].map((t) => t.textContent),
+    market: document.querySelector(".card.market").textContent,
+    page: document.querySelector(".browser iframe").getAttribute("srcdoc"),
+    verdict: document.querySelector(".card.verdict").textContent,
+    badge: document.getElementById("provider-badge").textContent,
+    offlineChecked: document.getElementById("mode-offline").getAttribute("aria-checked"),
+    timelineErrors: document.querySelectorAll(".tl-item.error, .tl-item.failed").length,
+  }));
+}
+
+const TOOL_CARDS = ["size_market", "scan_competitors", "draft_landing_page", "score_pitch"];
+const IDEA_A = "A meal-planning app that cooks with what is already in your fridge";
+const IDEA_B = "Verified roommate matching for students subletting over the summer";
+
+function assertOfflineRun(r, idea) {
+  assert.deepEqual(r.cards, TOOL_CARDS);
+  assert.equal(r.offlineChecked, "true");
+  assert.match(r.badge, /^offline .*illustrative/);
+  assert.match(r.verdict, /offline · illustrative numbers/);
+  assert.match(r.verdict, /Pitch score:\s*\d+\/100/);
+  assert.equal(r.timelineErrors, 0);
+  assert.ok(r.page.includes(idea.slice(0, 40)), "landing page uses the typed idea");
+}
+
+// Minimal static file server for dist/ under a sub-path, loopback only.
+async function startStaticServer(prefix) {
+  const srv = http.createServer(async (req, res) => {
+    const { pathname } = new URL(req.url, "http://127.0.0.1");
+    if (!pathname.startsWith(prefix)) { res.writeHead(404).end(); return; }
+    let file = path.resolve(DIST, "." + decodeURIComponent(pathname.slice(prefix.length - 1)));
+    if (!file.startsWith(DIST)) { res.writeHead(403).end(); return; }
+    try {
+      if ((await stat(file)).isDirectory()) file = path.join(file, "index.html");
+      const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+      res.writeHead(200, { "Content-Type": types[path.extname(file)] ?? "application/octet-stream", "X-Content-Type-Options": "nosniff" });
+      res.end(await readFile(file));
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  return srv;
+}
+
 const results = [];
 async function run(name, fn) {
   const before = { aborted: aborted.length, errors: errors.length };
@@ -56,6 +112,7 @@ const activeTitle = (page) => page.$eval(".stage > .slide.active", (s) => s.getA
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--no-first-run", "--no-default-browser-check"] });
 let server = null;
+let staticServer = null;
 try {
   const deck = await browser.newPage();
   await deck.setViewport({ width: 1600, height: 900 });
@@ -154,9 +211,54 @@ try {
     assert.match(await live.$eval("#provider-badge", (b) => b.textContent), /^live/);
     await live.close();
   });
+  await run("f. offline mode from file:// runs any typed idea, and results follow the idea", async () => {
+    const demo = await browser.newPage();
+    await demo.setViewport({ width: 1920, height: 1080 });
+    await guard(demo);
+    await demo.goto(`${DEMO_URL}?speed=8`, { waitUntil: "load" });
+    assert.equal(await demo.$eval("#mode-offline", (b) => b.getAttribute("aria-checked")), "true", "offline is the default without a backend");
+    const a = await runTypedIdea(demo, IDEA_A);
+    assertOfflineRun(a, IDEA_A);
+    const b = await runTypedIdea(demo, IDEA_B);
+    assertOfflineRun(b, IDEA_B);
+    assert.notEqual(a.market, b.market, "market card differs between ideas");
+    assert.notEqual(a.page, b.page, "landing page differs between ideas");
+    assert.notEqual(a.verdict, b.verdict, "verdict differs between ideas");
+    // The recorded replay stays available as an explicit fallback.
+    await demo.click("#mode-replay");
+    assert.equal(await demo.$eval("#mode-replay", (x) => x.getAttribute("aria-checked")), "true");
+    await demo.close();
+  });
+
+  await run("g. offline mode from a static server at a sub-path (no backend)", async () => {
+    const prefix = "/calpoly-ai-agents-mcp/";
+    staticServer = await startStaticServer(prefix);
+    const addr = staticServer.address();
+    assert.equal(addr.address, "127.0.0.1");
+    const origin = `http://127.0.0.1:${addr.port}`;
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1920, height: 1080 });
+    await guard(page, new RegExp(`^(data|about|blob):|^${origin}${prefix}`));
+    // The demo probes ../api/health on loopback hosts; a plain static server answers 404.
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && /404/.test(msg.text()) && /api\/health/.test(msg.location()?.url ?? "")) {
+        const i = errors.lastIndexOf(`console: ${msg.text()}`);
+        if (i >= 0) errors.splice(i, 1);
+      }
+    });
+    await page.goto(`${origin}${prefix}#/14`, { waitUntil: "load" });
+    assert.equal(await activeTitle(page), "Live demo");
+    const frame = await (await page.$(".slide.active iframe.demo-frame")).contentFrame();
+    await frame.waitForFunction(() => document.getElementById("mode-offline").getAttribute("aria-checked") === "true", { timeout: 10000 });
+    const idea = "A tool that helps campus clubs split event costs and collect dues";
+    const r = await runTypedIdea(frame, idea);
+    assertOfflineRun(r, idea);
+    await page.close();
+  });
 } finally {
   await browser.close();
   if (server) await server.close();
+  if (staticServer) await new Promise((resolve) => { staticServer.close(resolve); staticServer.closeAllConnections(); });
 }
 
 const failed = results.filter((r) => r[0] === "fail").length;

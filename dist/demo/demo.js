@@ -1,7 +1,11 @@
 /* Startup Co-founder Agent demo UI.
  * Classic script (no modules) so it runs from file://.
- * Live mode streams NDJSON from the local backend; replay mode plays a
- * recorded run (window.DEMO_REPLAY). Both feed the same event dispatcher.
+ * Three modes feed the same event dispatcher:
+ *  - live: streams NDJSON from the local backend (real model, real MCP server)
+ *  - offline: runs the shared agent loop in this page, with the scripted
+ *    planner and the same tool logic as the MCP server (lib/*.js), so any
+ *    typed idea works with no backend, key or network. Illustrative numbers.
+ *  - replay: plays a recorded run (window.DEMO_REPLAY).
  * All model and tool text is rendered with textContent; the drafted landing
  * page only ever goes into a sandboxed iframe's srcdoc.
  */
@@ -10,9 +14,12 @@
 
   var LOOPBACK = location.hostname === "127.0.0.1" || location.hostname === "localhost";
   var params = new URLSearchParams(location.search);
-  var forceReplay = params.get("mode") === "replay";
+  var forcedMode = ["live", "offline", "replay"].indexOf(params.get("mode")) >= 0 ? params.get("mode") : null;
   var speed = clamp(parseFloat(params.get("speed")) || 1, 0.1, 20);
   var replay = window.DEMO_REPLAY || null;
+  var OFFLINE_TURN_MS = 1000; // pacing for the scripted planner, divided by ?speed
+  var offlineReady = !!(window.CofounderAgent && window.CofounderMock && window.CofounderLocalClient && window.CofounderTools);
+  var SAMPLE_IDEA = replay ? String(replay.idea || "") : "An app that matches college students with local farms for paid weekend harvest shifts";
 
   var $ = function (id) { return document.getElementById(id); };
   var els = {
@@ -26,6 +33,7 @@
     empty: $("artifacts-empty"),
     badge: $("provider-badge"),
     live: $("mode-live"),
+    offline: $("mode-offline"),
     replay: $("mode-replay"),
     stepCount: $("step-count"),
     timelineCol: document.querySelector(".timeline-col"),
@@ -38,7 +46,7 @@
     health: null,
     running: false,
     token: 0,          // bumps on every new run / cancel; stale timers check it
-    controller: null,  // AbortController for the live fetch
+    controller: null,  // AbortController for the live fetch or the offline run
     toolItems: {},     // tool_call id -> timeline element
     toolCount: 0,
   };
@@ -69,15 +77,16 @@
     requestAnimationFrame(function () { col.scrollTop = col.scrollHeight; });
   }
 
-  function setStatus(text, isError, action) {
+  function setStatus(text, isError, actions) {
     els.status.textContent = text || "";
     els.status.classList.toggle("error", !!isError);
-    if (action) {
+    [].concat(actions || []).forEach(function (action) {
+      if (!action) return;
       var b = el("button", "link-btn", action.label);
       b.type = "button";
       b.addEventListener("click", action.onClick);
       els.status.appendChild(b);
-    }
+    });
   }
 
   function setRunning(on) {
@@ -119,34 +128,60 @@
   }
 
   // ---------- mode ----------
+  var OFFLINE_STATUS = "Offline mode: type any idea. The agent loop and the 4 tools run in your browser, " +
+    "planned by a script instead of an AI model. Numbers are illustrative, not market data.";
+
   function updateBadge() {
+    els.badge.classList.remove("live", "offline");
     if (state.mode === "live" && state.health) {
       els.badge.textContent = "live · " + state.health.provider + " · " + state.health.model;
       els.badge.classList.add("live");
+    } else if (state.mode === "offline") {
+      els.badge.textContent = "offline · scripted planner · illustrative numbers";
+      els.badge.classList.add("offline");
     } else {
       var who = replay ? replay.provider + " · " + replay.model : "no recording";
       els.badge.textContent = "replay · " + who;
-      els.badge.classList.remove("live");
     }
   }
 
+  function available(mode) {
+    if (mode === "live") return state.liveAvailable;
+    if (mode === "offline") return offlineReady;
+    return !!replay;
+  }
+
   function setMode(mode) {
-    if (mode === "live" && !state.liveAvailable) mode = "replay";
+    if (!available(mode)) mode = available("offline") ? "offline" : "replay";
     if (state.running) cancelRun();
+    var previous = state.mode;
     state.mode = mode;
     els.live.setAttribute("aria-checked", String(mode === "live"));
+    els.offline.setAttribute("aria-checked", String(mode === "offline"));
     els.replay.setAttribute("aria-checked", String(mode === "replay"));
     updateBadge();
     if (mode === "replay") {
       if (replay) els.idea.value = replay.idea;
       setStatus(replay ? "Replay of a recorded run. No network needed." : "No recorded run found.", !replay);
     } else {
-      setStatus("Live: the agent calls a real model and the real MCP server on this laptop.");
+      // Coming back from a replay, keep the recorded idea as a starting point.
+      if (!els.idea.value.trim() || previous === "replay") els.idea.value = els.idea.value.trim() || SAMPLE_IDEA;
+      if (mode === "offline") setStatus(OFFLINE_STATUS);
+      else setStatus("Live: the agent calls a real model and the real MCP server on this laptop.");
     }
   }
 
+  function nextMode() {
+    var order = ["live", "offline", "replay"];
+    for (var i = 1; i <= order.length; i++) {
+      var m = order[(order.indexOf(state.mode) + i) % order.length];
+      if (available(m)) return m;
+    }
+    return state.mode;
+  }
+
   function probeLive() {
-    if (!LOOPBACK || forceReplay) return Promise.resolve();
+    if (!LOOPBACK || (forcedMode && forcedMode !== "live")) return Promise.resolve();
     return fetch("../api/health", { cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (h) {
@@ -159,10 +194,11 @@
           setMode("live");
         } else {
           els.live.title = h.reason || "Live provider is not ready";
-          setStatus("Live unavailable: " + (h.reason || "provider not ready") + ". Using replay.");
+          setStatus("Live unavailable: " + (h.reason || "provider not ready") + ". " +
+            (state.mode === "offline" ? "Using offline mode: illustrative numbers." : "Using replay."));
         }
       })
-      .catch(function () { /* backend not running: stay in replay */ });
+      .catch(function () { /* backend not running: stay offline (or replay) */ });
   }
 
   // ---------- rendering ----------
@@ -360,9 +396,20 @@
     }
   }
 
+  function switchAndRun(mode) {
+    return function () { setMode(mode); start(); };
+  }
+
   function liveFailed(message) {
-    setStatus("Live run failed: " + message, true,
-      replay ? { label: "Switch to replay", onClick: function () { setMode("replay"); start(); } } : null);
+    setStatus("Live run failed: " + message, true, [
+      offlineReady ? { label: "Run offline", onClick: switchAndRun("offline") } : null,
+      replay ? { label: "Switch to replay", onClick: switchAndRun("replay") } : null,
+    ]);
+  }
+
+  function tryAnother() {
+    els.idea.focus();
+    els.idea.select();
   }
 
   // ---------- the dispatcher (shared by live and replay) ----------
@@ -370,7 +417,8 @@
     if (!ev || typeof ev.type !== "string") return;
     switch (ev.type) {
       case "run_start": {
-        var li = addTimeline("start", "run start", "Agent connected to MCP server");
+        var li = addTimeline("start", "run start",
+          state.mode === "offline" ? "Agent loaded the tools in your browser" : "Agent connected to MCP server");
         li.appendChild(el("div", "tl-kind", (ev.tools || []).length + " tools: " + (ev.tools || []).join(", ")));
         break;
       }
@@ -406,14 +454,23 @@
       case "final": {
         addTimeline("final", "final answer", "Verdict ready");
         var card = addCard("verdict wide", "Co-founder verdict");
+        if (state.mode === "offline") {
+          card.querySelector("h3").appendChild(el("span", "tool-tag offline-tag", "offline · illustrative numbers"));
+        }
         var body = el("div");
         renderMarkdownLite(body, ev.text);
         card.appendChild(body);
+        var again = null;
         if (state.mode === "replay" && replay) {
-          var actions = el("div", "actions");
-          var again = el("button", "ghost-btn", "Replay again");
-          again.type = "button";
+          again = el("button", "ghost-btn", "Replay again");
           again.addEventListener("click", start);
+        } else if (state.mode === "offline") {
+          again = el("button", "ghost-btn", "Try another idea");
+          again.addEventListener("click", tryAnother);
+        }
+        if (again) {
+          again.type = "button";
+          var actions = el("div", "actions");
           actions.appendChild(again);
           card.appendChild(actions);
         }
@@ -422,10 +479,15 @@
       case "error": {
         addTimeline("error", "error", ev.message || "Unknown error");
         if (state.mode === "live") liveFailed(ev.message || "unknown error");
+        if (state.mode === "offline") {
+          setStatus("Offline run failed: " + (ev.message || "unknown error"), true,
+            replay ? { label: "Switch to replay", onClick: switchAndRun("replay") } : null);
+        }
         break;
       }
       case "run_end": {
-        addTimeline("end", "run end", (ev.steps || 0) + " model turns · " + ((ev.ms || 0) / 1000).toFixed(1) + " s");
+        var turns = state.mode === "offline" ? " planner turns · " : " model turns · ";
+        addTimeline("end", "run end", (ev.steps || 0) + turns + ((ev.ms || 0) / 1000).toFixed(1) + " s");
         break;
       }
     }
@@ -543,9 +605,49 @@
     });
   }
 
+  // Offline: the same agent loop as the backend (shared/agent-loop.cjs),
+  // an in-page client over the MCP server's tool logic, and the scripted planner.
+  function runOffline() {
+    var idea = els.idea.value.trim();
+    if (idea.length < 3) { setStatus("Type an idea of at least 3 characters.", true); els.idea.focus(); return; }
+    var token = ++state.token;
+    reset();
+    setRunning(true);
+    setStatus("Offline run in progress, in your browser…");
+    var controller = new AbortController();
+    state.controller = controller;
+    var sawError = false;
+    var llm = window.CofounderMock.createMockPlanner({
+      latencyMs: OFFLINE_TURN_MS / speed,
+      name: "offline",
+      model: "scripted-planner",
+    });
+    var client = window.CofounderLocalClient.createLocalClient();
+    window.CofounderAgent.runAgent({
+      idea: idea.slice(0, 500),
+      llm: llm,
+      client: client,
+      signal: controller.signal,
+      emit: function (ev) {
+        if (token !== state.token) return;
+        if (ev.type === "error") sawError = true;
+        handle(ev);
+      },
+    }).then(function () {
+      if (token !== state.token) return;
+      state.controller = null;
+      setRunning(false);
+      if (!sawError) {
+        setStatus("Offline run finished. Illustrative numbers, not market data.", false,
+          { label: "Try another idea", onClick: tryAnother });
+      }
+    });
+  }
+
   function start() {
     if (state.running) return;
     if (state.mode === "live") runLive();
+    else if (state.mode === "offline") runOffline();
     else if (replay) runReplay();
     else setStatus("No recorded run found.", true);
   }
@@ -553,6 +655,7 @@
   // ---------- wiring ----------
   els.form.addEventListener("submit", function (e) { e.preventDefault(); start(); });
   els.live.addEventListener("click", function () { setMode("live"); });
+  els.offline.addEventListener("click", function () { setMode("offline"); });
   els.replay.addEventListener("click", function () { setMode("replay"); });
 
   var NAV = { ArrowLeft: "prev", PageUp: "prev", ArrowRight: "next", PageDown: "next" };
@@ -567,10 +670,11 @@
     }
     if (e.key === "m" || e.key === "M") {
       e.preventDefault();
-      setMode(state.mode === "live" ? "replay" : "live");
+      setMode(nextMode());
     }
   });
 
-  setMode("replay");
+  if (!offlineReady) els.offline.disabled = true;
+  setMode(forcedMode && forcedMode !== "live" ? forcedMode : "offline");
   probeLive();
 })();

@@ -1,4 +1,5 @@
-// Build the static site: web/ -> dist/ (deck, demo UI, replay, fonts, QR). No server code.
+// Build the static site: web/ -> dist/ (deck, demo UI, replay, offline-mode
+// scripts, fonts, QR). No server code: only the pure shared modules are copied.
 import { cp, mkdir, readFile, readdir, rm, writeFile, copyFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +9,8 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WEB = path.join(ROOT, "web");
 const DIST = path.join(ROOT, "dist");
 const MODULES = path.join(ROOT, "node_modules");
+// Browser-safe shared modules (UMD, no Node APIs) for the demo's offline mode.
+const SHARED_FOR_BROWSER = ["tools-core", "local-client", "agent-loop", "mock-planner"];
 
 const FONTS = [
   ["@fontsource-variable/inter/files/inter-latin-wght-normal.woff2", "inter-latin-wght-normal.woff2"],
@@ -50,6 +53,11 @@ const html = (await readFile(indexPath, "utf8"))
   .replaceAll("{{CONTACT_LABEL}}", escapeHtml(contactLabel));
 await writeFile(indexPath, html);
 
+const lib = path.join(DIST, "demo", "lib");
+await mkdir(lib, { recursive: true });
+for (const name of SHARED_FOR_BROWSER) {
+  await copyFile(path.join(ROOT, "shared", `${name}.cjs`), path.join(lib, `${name}.js`));
+}
 const assets = path.join(DIST, "assets");
 const fonts = path.join(assets, "fonts");
 await mkdir(fonts, { recursive: true });

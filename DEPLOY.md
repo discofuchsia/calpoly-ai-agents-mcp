@@ -1,6 +1,6 @@
 # Deploying the deck
 
-`dist/` is a self-contained static site: the deck, the demo UI in replay mode, fonts and the QR code. All paths are relative, so it works from a file, from a domain root, or from a sub-path such as GitHub Pages. On a public host the demo always runs the recorded replay; it never calls an API.
+`dist/` is a self-contained static site: the deck, the demo UI, the offline-mode scripts, the recorded replay, fonts and the QR code. All paths are relative, so it works from a file, from a domain root, or from a sub-path such as GitHub Pages. On a public host the demo runs in offline mode (agent loop and tools in the browser, scripted planner, illustrative numbers) with the replay as a fallback; it never calls an API and holds no keys.
 
 **Nothing has been deployed from this machine.** These are the steps to publish it yourself.
 
@@ -56,5 +56,5 @@ Open app.netlify.com/drop in a browser and drag the `dist/` folder onto the page
 
 - Open the URL in a private window (not signed in) and expect the deck to load (HTTP 200).
 - Open it on a phone: it should show reading mode.
-- Go to the demo slide and run the replay.
+- Go to the demo slide, type an idea and run it in offline mode; then try Replay.
 - Scan the QR code on the thank-you slide and check that it opens github.com/discofuchsia.
