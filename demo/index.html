@@ -20,15 +20,16 @@
       <div class="controls">
         <span class="badge" id="provider-badge" title="LLM provider">replay</span>
         <div class="switch" role="radiogroup" aria-label="Demo mode">
-          <button type="button" role="radio" id="mode-live" data-mode="live" aria-checked="false" disabled>Live</button>
-          <button type="button" role="radio" id="mode-replay" data-mode="replay" aria-checked="true">Replay</button>
+          <button type="button" role="radio" id="mode-live" data-mode="live" aria-checked="false" disabled title="Needs the local backend on this laptop">Live</button>
+          <button type="button" role="radio" id="mode-offline" data-mode="offline" aria-checked="false" title="Runs in your browser with a scripted planner and illustrative numbers">Offline</button>
+          <button type="button" role="radio" id="mode-replay" data-mode="replay" aria-checked="true" title="Plays back a recorded run">Replay</button>
         </div>
       </div>
     </header>
 
     <form class="prompt" id="prompt-form" autocomplete="off">
       <label class="visually-hidden" for="idea">Startup idea</label>
-      <input id="idea" name="idea" type="text" maxlength="500" placeholder="Describe a startup idea…">
+      <input id="idea" name="idea" type="text" maxlength="500" placeholder="Type any startup idea…">
       <button type="submit" id="run-btn" class="run-btn">
         <span class="run-label">Run agent</span>
       </button>
@@ -63,6 +64,11 @@
   </template>
 
   <script src="replays/sample.js"></script>
+  <!-- Offline mode: the shared tool logic, agent loop and scripted planner (copied from shared/ by the build). -->
+  <script src="lib/tools-core.js"></script>
+  <script src="lib/local-client.js"></script>
+  <script src="lib/agent-loop.js"></script>
+  <script src="lib/mock-planner.js"></script>
   <script src="demo.js"></script>
 </body>
 </html>
